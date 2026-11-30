@@ -11,6 +11,11 @@
 //     all identical -- which is what an ABI transcription error actually looked
 //     like (getrandom's buf is a0, not write()'s a1; zero bytes were filled and
 //     every draw read the same stale word)
+//   * now_ms, the C runtime's monotonic millisecond clock (an `extern fn` the
+//     -rv prelude answers since v0.1.733; it aborted before): it does not go
+//     backwards, it moves within a bounded busy loop, and across that loop it
+//     agrees with `time` to within a second
+extern fn now_ms: unit -> int;
 let t1 = time ();
 let _ = print (if t1 > 1700000000.0 && t1 < 4102444800.0 then "ok epoch sane" else "FAIL epoch " ++ str_of_float t1);
 let t2 = time ();
@@ -27,3 +32,19 @@ let _ = print (if inr then "ok 40 draws in range" else "FAIL out of range");
 let _ = print (if diff then "ok draws vary" else "FAIL 40 identical draws");
 // the bound contract is the interpreter's, message included
 let _ = print (try_or (fn (u: unit) -> let _ = random_int 0 in "FAIL n=0 accepted") "ok n=0 refused");
+let m1 = now_ms ();
+let s1 = time ();
+let m2 = now_ms ();
+let _ = print (if m2 >= m1 then "ok now_ms does not go backwards" else "FAIL now_ms backwards");
+let rec spin = fn (i: int) ->
+  if i >= 20000000 then 0 - 1
+  else if now_ms () > m2 + 20 then i
+  else spin (i + 1);
+let n = spin 0;
+let m3 = now_ms ();
+let s3 = time ();
+let _ = print (if n >= 0 then "ok now_ms moves" else "FAIL now_ms did not move");
+let dm = m3 - m1;
+let ds = int_of_float ((s3 - s1) * 1000.0);
+let _ = print (if dm - ds < 1000 && ds - dm < 1000 then "ok now_ms agrees with time"
+               else "FAIL now_ms " ++ str_of_int dm ++ " ms, time " ++ str_of_int ds ++ " ms");

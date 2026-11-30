@@ -277,6 +277,17 @@ let __libm_proc_last_errno = fn (u: unit) -> __rv_rtw 63;
 // Fields: 0 dev 1 ino 2 mode 3 nlink 4 uid 5 gid 6 rdev 7 size 8 atime
 // 9 mtime 10 ctime 11 blksize 12 blocks (the C runtime's numbering).
 let __libm_getpid = fn (u: unit) -> __rv_syscall 172 0 0 0 0;
+// v0.1.733: now_ms, the C runtime's monotonic millisecond clock: milliseconds
+// since an unspecified epoch, so only differences mean anything. The same
+// clock_gettime64 as `time`, asked for CLOCK_MONOTONIC (1) -- memu answers every
+// clock id with its host's wall clock, a Linux kernel would not. At 32 bits the
+// seconds are two halves and the product wraps: the value is the low 32 bits
+// of the count, and a difference of two readings less than about 24 days
+// apart is still right, because int arithmetic here wraps the same way.
+let __libm_now_ms = fn (u: unit) ->
+  let (c0, c1, c2, _) = __rv_clock 1 in
+  if __rv_xlen () == 64 then c0 * 1000 + c1 / 1000000
+  else c0 * 1000 + c2 / 1000000;
 let __libm_access = fn (p: str) -> fn (mode: int) ->
   if __rv_syscall 48 (0 - 100) (__rv_cstr p) mode 0 < 0 then 0 - 1 else 0;
 let __libm_rmdir = fn (p: str) -> dir_remove p;

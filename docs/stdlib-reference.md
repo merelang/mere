@@ -677,6 +677,12 @@ snapshot read by field number (0 dev, 1 ino, 2 mode, 3 nlink, 4 uid, 5 gid, 6 rd
 Linux-numbered syscalls (`getpid`, `faccessat`, `unlinkat`, `newfstatat` into the
 riscv64 `struct stat` layout on both widths), which memu answers.
 `test/rv/host_externs.mere` holds them to the C backend's answers in rv_exec_check.
+`now_ms : unit -> int` (v0.1.733), the C runtime's monotonic millisecond clock, is
+`clock_gettime(CLOCK_MONOTONIC)` there too (memu answers every clock id with its
+host's wall clock); as on a host only differences mean
+anything, and at 32 bits the count wraps, so a difference of two readings less than
+about 24 days apart is still right. It aborted before. `test/rv/host_services.mere`
+checks it by its properties at both widths.
 
 v0.1.634 adds the C runtime's descriptors and the byte arena their bytes cross:
 `fd_open : str -> str -> int -> int` (a mode as fopen takes it), `fd_read` /

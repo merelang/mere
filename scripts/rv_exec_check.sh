@@ -103,6 +103,35 @@ if [ "$MODE" != --corpus64 ] && [ -n "${MEMU:-}" ]; then
   $CC -O2 -w -o "$TMP/rvrun" "$TMP/rvrun.c" || { echo "FAIL rv_exec: cc refused the emulator"; exit 1; }
   RVRUN="$TMP/rvrun"
 fi
+# Both machines are built here, before any block runs: the contracts below
+# (host_services) use the 64-bit one too. It was built just before the 64-bit
+# corpus sweep until v0.1.733.
+RVRUN64=""
+if [ "$MODE" != --corpus32 ] && [ -n "${MEMU:-}" ] && [ -f "$MEMU/riscv-runc/rv64i_run.mere" ]; then
+  if "$MERE" -c "$MEMU/riscv-runc/rv64i_run.mere" > "$TMP/rvrun64.c" 2>"$TMP/err" \
+     && $CC -O2 -w -o "$TMP/rvrun64" "$TMP/rvrun64.c" 2>"$TMP/err"; then
+    RVRUN64="$TMP/rvrun64"
+  else
+    echo "rv_exec: the RV64 emulator did not build; the 64-bit column did not run"
+  fi
+fi
+
+# EXPECTED REFUSALS, by name and reason, with the same freshness contract as
+# KNOWN_DIFF: a corpus program the backend refuses at compile time that is NOT
+# listed fails the gate, and one that IS listed and now compiles fails too.
+# Until v0.1.733 a refusal was only counted and named, and the gate stayed
+# green: a builtin applied to more or fewer arguments than its own arity was
+# refused here for as long as no corpus program happened to write one, and a
+# program that did would only have made the count one larger. A name is
+# checked only when its C reference built, so an entry for a program a host
+# skips before this point is not stale on that host.
+#
+# 32 bits: every entry is a literal past this backend's 32-bit int
+# ("the literal 4294967295 does not fit"), which is the backend's contract.
+EXPECTED_REFUSED32="bitwise bytebuf_edges float_minmax fma index_edges int64_arith int64_bitwise int64_float_conv int_helpers int_width mat4xvec4 prop_int prop_list prop_str prop_utf8 range_limits_wide refusals riscv_core str_index_from_wide vec_sort_stable"
+# 64 bits: none.
+EXPECTED_REFUSED64=""
+listed() { n=$1; shift; for k in "$@"; do [ "$k" = "$n" ] && return 0; done; return 1; }
 
 echoed=0; known=0; nocref=0; refused=0; refused_names=""
 if [ "$MODE" = --all ] || [ "$MODE" = --corpus32 ]; then
@@ -120,14 +149,25 @@ for p in "$ROOT"/test/parity/*.mere; do
   else
     nocref=$((nocref+1)); continue   # not a C-backend program; nothing to compare against
   fi
-  if "$MERE" -rv --ram 32 "$p" > "$TMP/prog.bin" 2>"$TMP/rverr"; then :; else
-    # Refused for a named reason -- scripts/host_matrix.sh's business, not a
-    # failure here. But COUNTED and NAMED, not silently dropped: this gate's
-    # "N passed" read as coverage of the corpus, and it was really coverage of
-    # the roughly half of it this backend accepts (70 of 144 were skipped
-    # here, invisibly, when this was a bare `continue`). A gate that does not
-    # state its denominator claims the whole corpus every time it goes green.
-    refused=$((refused+1)); refused_names="$refused_names $name"; continue
+  if "$MERE" -rv --ram 32 "$p" > "$TMP/prog.bin" 2>"$TMP/rverr"; then
+    if listed "$name" $EXPECTED_REFUSED32; then
+      printf '  FAIL  %s is in EXPECTED_REFUSED32 but -rv compiles it now — remove it\n' "$name"
+      fail=$((fail+1)); rc=1
+    fi
+  else
+    # Refused for a named reason. COUNTED and NAMED, not silently dropped:
+    # this gate's "N passed" read as coverage of the corpus, and it was really
+    # coverage of the roughly half of it this backend accepts (70 of 144 were
+    # skipped here, invisibly, when this was a bare `continue`). A gate that
+    # does not state its denominator claims the whole corpus every time it
+    # goes green. v0.1.733: and a refusal not on the list is a failure.
+    refused=$((refused+1)); refused_names="$refused_names $name"
+    if ! listed "$name" $EXPECTED_REFUSED32; then
+      printf '  FAIL  %s (-rv refused it, and it is not in EXPECTED_REFUSED32)\n' "$name"
+      head -2 "$TMP/rverr" | sed 's/^/    /'
+      fail=$((fail+1)); rc=1
+    fi
+    continue
   fi
   if [ -z "$RVRUN" ]; then pass=$((pass+1)); continue; fi
   ( cd "$TMP" && perl -e 'alarm 480; exec @ARGV' ./rvrun 32 2>&1 ) | grep -a -v '^rvrun: ' > "$TMP/r.out"
@@ -191,25 +231,37 @@ fi
 # needing a bespoke block here. A pin says "this is still wrong"; a test says
 # "this is still right", and only the second one survives being fixed.
 
-# host_services: time and random_int have no other backend to diff against --
-# nondeterministic by contract -- so the program checks properties and this
-# just requires every line to say ok.
+# host_services: time, random_int and now_ms have no other backend to diff
+# against -- nondeterministic by contract -- so the program checks properties
+# and this requires every line to say ok, and ALL of them to be there. It used
+# to require only "no FAIL and at least one ok", which a run that aborts
+# halfway (an unanswered extern, say) passes: the lines before the abort are
+# ok and the abort's message does not say FAIL. v0.1.733: and at both widths;
+# it ran at 32 bits only.
+HOST_SERVICES_OK=9
 name=host_services
-if "$MERE" -rv "$ROOT/test/rv/host_services.mere" > "$TMP/prog.bin" 2>"$TMP/rverr"; then
-  if [ -z "$RVRUN" ]; then pass=$((pass+1))
-  else
-    ( cd "$TMP" && perl -e 'alarm 60; exec @ARGV' ./rvrun 8 2>&1 ) | grep -a -v '^rvrun: ' > "$TMP/r.out"
-    if grep -q FAIL "$TMP/r.out" || ! grep -q "^ok" "$TMP/r.out"; then
-      printf '  FAIL  %s\n' "$name"; head -6 "$TMP/r.out" | sed 's/^/    /'
-      fail=$((fail+1)); rc=1
+for w in 32 64; do
+  flag=-rv; runner="$RVRUN"; bin=./rvrun
+  [ "$w" = 64 ] && { flag=-rv64; runner="$RVRUN64"; bin=./rvrun64; }
+  if "$MERE" $flag "$ROOT/test/rv/host_services.mere" > "$TMP/prog.bin" 2>"$TMP/rverr"; then
+    if [ -z "$runner" ]; then pass=$((pass+1))
     else
-      printf '  ok    %s (%s properties hold)\n' "$name" "$(grep -c '^ok' "$TMP/r.out")"
-      pass=$((pass+1))
+      ( cd "$TMP" && perl -e 'alarm 60; exec @ARGV' $bin 8 2>&1 ) | grep -a -v '^rvrun' > "$TMP/r.out"
+      oks=$(grep -c '^ok' "$TMP/r.out")
+      lines=$(wc -l < "$TMP/r.out" | tr -d ' ')
+      if [ "$oks" != "$HOST_SERVICES_OK" ] || [ "$lines" != "$HOST_SERVICES_OK" ]; then
+        printf '  FAIL  %s@%s (%s of %s properties hold, %s lines)\n' "$name" "$w" "$oks" "$HOST_SERVICES_OK" "$lines"
+        grep -a -v '^ok' "$TMP/r.out" | head -6 | sed 's/^/    /'
+        fail=$((fail+1)); rc=1
+      else
+        printf '  ok    %s@%s (%s properties hold)\n' "$name" "$w" "$oks"
+        pass=$((pass+1))
+      fi
     fi
+  else
+    printf '  FAIL  %s@%s did not build\n' "$name" "$w"; head -2 "$TMP/rverr"; fail=$((fail+1)); rc=1
   fi
-else
-  printf '  FAIL  %s did not build\n' "$name"; head -2 "$TMP/rverr"; fail=$((fail+1)); rc=1
-fi
+done
 
 # One case cannot be a differential: an `extern fn` that nothing implements has no
 # behaviour on any other backend to compare against -- the interpreter refuses the
@@ -260,15 +312,6 @@ case "$(uname -m)" in x86_64|amd64) KNOWN_DIFF64="$KNOWN_DIFF64 float_bits" ;; e
 # str_edges                the prelude's string builders are concat-quadratic and
 #                          strbuf is concat-backed: 200k chars = GBs of dead heap.
 #                          The fix is a real byte-buffer strbuf, recorded work.
-RVRUN64=""
-if [ "$MODE" != --corpus32 ] && [ -n "${MEMU:-}" ] && [ -f "$MEMU/riscv-runc/rv64i_run.mere" ]; then
-  if "$MERE" -c "$MEMU/riscv-runc/rv64i_run.mere" > "$TMP/rvrun64.c" 2>"$TMP/err" \
-     && $CC -O2 -w -o "$TMP/rvrun64" "$TMP/rvrun64.c" 2>"$TMP/err"; then
-    RVRUN64="$TMP/rvrun64"
-  else
-    echo "rv_exec: the RV64 emulator did not build; the 64-bit column did not run"
-  fi
-fi
 pass64=0; fail64=0; known64=0; refused64=0; refused64_names=""
 if { [ "$MODE" = --all ] || [ "$MODE" = --corpus64 ]; } && [ -n "$RVRUN64" ]; then
   for p in "$ROOT"/test/parity/*.mere; do
@@ -280,9 +323,20 @@ if { [ "$MODE" = --all ] || [ "$MODE" = --corpus64 ]; } && [ -n "$RVRUN64" ]; th
       # supposed to see.
       ( ulimit -t 60; "$TMP/ref" ) > "$TMP/i.out" 2>&1
     else continue; fi
-    # counted and named, same as the 32-bit sweep: the denominator is the claim
-    if ! "$MERE" -rv64 --ram 32 "$p" > "$TMP/prog.bin" 2>/dev/null; then
-      refused64=$((refused64+1)); refused64_names="$refused64_names $name"; continue
+    # counted and named, same as the 32-bit sweep: the denominator is the claim.
+    # v0.1.733: and pinned, as at 32 bits. The list is empty: at 64 bits the
+    # whole corpus compiles, so any refusal is a regression.
+    if ! "$MERE" -rv64 --ram 32 "$p" > "$TMP/prog.bin" 2>"$TMP/rverr"; then
+      refused64=$((refused64+1)); refused64_names="$refused64_names $name"
+      if ! listed "$name" $EXPECTED_REFUSED64; then
+        printf '  FAIL  %s@64 (-rv64 refused it, and it is not in EXPECTED_REFUSED64)\n' "$name"
+        head -2 "$TMP/rverr" | sed 's/^/    /'
+        fail64=$((fail64 + 1)); rc=1
+      fi
+      continue
+    elif listed "$name" $EXPECTED_REFUSED64; then
+      printf '  FAIL  %s@64 is in EXPECTED_REFUSED64 but -rv64 compiles it now — remove it\n' "$name"
+      fail64=$((fail64 + 1)); rc=1
     fi
     ( cd "$TMP" && perl -e 'alarm 480; exec @ARGV' ./rvrun64 32 2>&1 ) | grep -a -v '^rvrun' > "$TMP/r.out"
     sed '$d' "$TMP/i.out" > "$TMP/i.trim"
@@ -306,7 +360,7 @@ if { [ "$MODE" = --all ] || [ "$MODE" = --corpus64 ]; } && [ -n "$RVRUN64" ]; th
     fi
   done
   echo "rv_exec: $pass64 passed, $fail64 failed, $known64 known-different at 64 bits (C backend vs RV64 on the Mere-written CPU)"
-  echo "rv_exec: $refused64 of the corpus refused by -rv64 at compile time (not run here; host_matrix names the reasons):"
+  echo "rv_exec: $refused64 of the corpus refused by -rv64 at compile time (not run here; a name not in EXPECTED_REFUSED64 failed above):"
   echo "$refused64_names" | tr ' ' '\n' | grep -v '^$' | sort | tr '\n' ' ' | sed 's/^/rv_exec:   /;s/ $//'
   echo ""
 fi
@@ -695,7 +749,7 @@ elif [ "$MODE" != --corpus64 ]; then
   else
     echo "rv_exec: $pass passed, $fail failed, $known known-different (C backend vs RV32I on the Mere-written CPU)"
     echo "rv_exec: $echoed of those matched except the program's own final value, which only a compiled-in main prints"
-    echo "rv_exec: $refused of the corpus refused by -rv at compile time (not run here; host_matrix names the reasons):"
+    echo "rv_exec: $refused of the corpus refused by -rv at compile time (not run here; a name not in EXPECTED_REFUSED32 failed above):"
     echo "$refused_names" | tr ' ' '\n' | grep -v '^$' | sort | tr '\n' ' ' | sed 's/^/rv_exec:   /;s/ $//'
     echo ""
   fi

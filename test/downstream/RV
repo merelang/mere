@@ -1,0 +1,19 @@
+# test/downstream/RV -- downstreams that must still compile for a RISC-V
+# target, for scripts/downstream_rv_check.sh. The entry is
+# test/downstream/REPOS's.
+#
+#   repo  flag  ram-MB  prepare (a command run inside the checkout that prints
+#                       the directory to compile in; `-` compiles the checkout)
+#
+# The check is emission, as downstream_check's is: the backend accepts the
+# program. It does not run it -- whether the program copes with a target that
+# has no C library is the downstream's own contract, and its CI's question.
+#
+# mere-ruby is the row this exists for. Its RV64 build (on the emulator in
+# memu) goes through its own tools/nothreads_tree.sh, which copies the sources
+# without mere.toml's `stack` request (refused on RISC-V) and with its C API
+# module swapped for the stub that says there is no library. It stopped
+# compiling for RV64 in 2026-11 -- a builtin applied to more arguments than its
+# arity, which the C, LLVM and Wasm backends accepted -- and no gate built it
+# for RISC-V, here or there, so nothing said so for two weeks (v0.1.733).
+mere-ruby  -rv64  1024  sh tools/nothreads_tree.sh --coro
