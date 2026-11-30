@@ -48,6 +48,13 @@ for two weeks with every group green. A refused program, a failed prepare
 command and a missing checkout each fail for their own reason first. 203
 checks across nine groups are required.
 
+Two rows of the region escape table, `closure_out` and
+`closure_captures_container`, listed RISC-V as unreadable because both call the
+stored closure as `(vec_get o 0) ()`; RISC-V now reads them and agrees (SAFE,
+and both print the interpreter's answer at both widths). The README's test
+count is 3307: v0.1.732's tree already passed 3307, and first_run_check had
+been red on it.
+
 ---
 
 ## v0.1.732 — 2026-11-17

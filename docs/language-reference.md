@@ -909,7 +909,7 @@ Mere's own keyword in `type t = A | B of int`.)
 
 ## 10. Status summary
 
-- The test and parity-program counts are in the [README](../README.md), where `scripts/first_run_check.sh` re-derives them (3305 tests and 258 parity programs at v0.1.733).
+- The test and parity-program counts are in the [README](../README.md), where `scripts/first_run_check.sh` re-derives them (3307 tests and 258 parity programs at v0.1.733).
 - **4-backend feature parity**: interpreter + C / LLVM IR / Wasm runtime, held by `test/parity/`; RISC-V (RV32IM / RV64IM) has its own hosted-execution and QEMU checks.
 - 16 realistic examples (~1500 LoC + toy_sql 1175 LoC) match **diff = 0 PERFECT**.
 - See [Changelog](changelog.md) / [Codegen](codegen.md) for details.

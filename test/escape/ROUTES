@@ -97,8 +97,12 @@ record_field         GATED  REJECT    REJECT       -           Q-067
 variant_payload      GATED  REJECT    REJECT      -           Q-067
 str_out              SAFE   ACCEPT    ACCEPT      -           -
 variant_of_str       SAFE   ACCEPT    ACCEPT      -           -
-closure_out          SAFE   ACCEPT    ACCEPT      rv          -
-closure_captures_container SAFE ACCEPT ACCEPT  rv          Q-188
+# closure_out and closure_captures_container listed rv as unreadable until
+# v0.1.733: both call the stored closure as `(vec_get o 0) ()`, a builtin applied
+# to more arguments than its arity, which the RISC-V backend refused. It lowers
+# that now, and both programs print what the interpreter prints at both widths.
+closure_out          SAFE   ACCEPT    ACCEPT      -           -
+closure_captures_container SAFE ACCEPT ACCEPT  -           Q-188
 scalar_out           SAFE   ACCEPT    ACCEPT      -           -
 recursive_type       SAFE   ACCEPT    ACCEPT      -           -
 fn_over_carry        SAFE   ACCEPT    ACCEPT      -           -
