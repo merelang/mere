@@ -4,6 +4,52 @@ Major implementation milestones recorded per-slice (newest first). See `git log`
 
 ---
 
+## v0.1.733 — 2026-11-30
+
+The RISC-V backend lowers a builtin applied to a number of arguments other than
+its own arity. Every builtin lowering matched its exact arity, so
+`(map_get hooks 0) ()` and `(vec_get fs 0) 5` (more arguments: the result is a
+function, called on the spot) and `map_get m`, `bit_and 12` or `str_eq "x"`
+(fewer: a closure over the arguments given) all fell through to the refusal,
+which said the builtin had "no RISC-V lowering" although the exact-arity form
+was lowered. The typer accepts both shapes and C, LLVM and Wasm lower both.
+They now take the path a top-level function's have since v0.1.599: fewer
+arguments are an eta closure around the saturated call, more are the saturated
+call with the rest applied to its result. The same holds through a top-level
+alias of the builtin and through `|>` and `<|`. This is the last case before
+the refusal, so no program that compiled before changes: every RV32 and RV64
+binary v0.1.732 emitted for the 257 parity programs and the 20 `test/rv`
+programs is unchanged byte for byte, and the ones it refused (literals past
+RV32's int) are still refused. mere-ruby had stopped compiling for RV64 on three
+such calls; it compiles again.
+
+`test/parity/builtin_arity_shapes.mere` covers over-application (two left-over
+arguments, tail position, a top-level alias, both pipes) and partial
+application, and agrees on the interpreter, C, LLVM, Wasm, RV32 and RV64.
+
+`rv_exec_check.sh` pins the corpus programs RISC-V refuses at compile time.
+They were counted and named and the gate stayed green, so a parity program
+RISC-V refused could only make the count one larger. `EXPECTED_REFUSED32` lists
+the 20 programs whose literals do not fit RV32's int; `EXPECTED_REFUSED64` is
+empty. An unlisted refusal fails, and so does a listed program that compiles.
+
+`now_ms`, the C runtime's monotonic millisecond clock, is answered on hosted
+RISC-V through `clock_gettime(CLOCK_MONOTONIC)`; a call aborted before.
+`test/rv/host_services.mere` checks it by its properties. That check now runs
+at both widths (it ran at 32 bits only) and requires all nine property lines:
+it used to pass a run that aborted after its first lines, because the abort
+message does not say FAIL.
+
+The RISC-V group runs `scripts/downstream_rv_check.sh --poison`, which emits
+the rows of `test/downstream/RV` -- mere-ruby, through its own
+`tools/nothreads_tree.sh --coro` -- with `-rv64 --ram 1024`. No downstream gate
+built anything for RISC-V, which is how mere-ruby's RV64 build stayed broken
+for two weeks with every group green. A refused program, a failed prepare
+command and a missing checkout each fail for their own reason first. 203
+checks across nine groups are required.
+
+---
+
 ## v0.1.732 — 2026-11-17
 
 The large downstream C compilation now requires an explicit clang bracket

@@ -236,7 +236,7 @@ compile-only RISC-V prelude checks run in downstream. The latter needs no emulat
 independent RISC-V oracles stay in the RISC-V group. These assignments spread
 the longer checks across existing groups. Their names, full commands and
 destinations are pinned by the assignment validator, including controls for missing corpus, poison and oracle
-coverage. All 199 checks and all nine groups remain required.
+coverage. All 203 checks and all nine groups remain required.
 Common tools are installed in every group; QEMU and the RISC-V disassembler are
 installed only in the RISC-V group. Network setup has bounded timeouts and retries.
 Required-tool preflights derive each group's tools from its assigned gates;
@@ -331,6 +331,16 @@ all-mode, including a refused C reference and a refused RV32 program. This is
 a routing check; the three real emulator jobs retain the output comparisons,
 known-difference freshness checks, bounds and named refusals. Compare complete
 job durations when measuring the split; setup time is part of the result.
+
+Compile-time refusals of the corpus are pinned by name: `EXPECTED_REFUSED32`
+lists the programs whose literals do not fit RV32's int, and
+`EXPECTED_REFUSED64` is empty. An unlisted refusal fails the sweep, and so does
+a listed program that now compiles. The RISC-V group also runs
+`MERE_DOWNSTREAM=<checkouts> sh scripts/downstream_rv_check.sh --poison`, which
+emits each row of `test/downstream/RV` (today mere-ruby, through its own
+`tools/nothreads_tree.sh --coro`) with `-rv64 --ram 1024`. It checks emission
+only; the poison leg first requires a refused program, a failed prepare command
+and a missing checkout to fail for their own reasons.
 
 The Unicode normalization conformance gate uses two interpreter workers over
 contiguous, disjoint slices of the complete vendored corpus. It checks every

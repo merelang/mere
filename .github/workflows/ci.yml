@@ -1658,6 +1658,18 @@ jobs:
         if: ${{ !cancelled() && matrix.group == 'riscv' }}
         run: MEMU="$RUNNER_TEMP/downstream/memu" sh scripts/os_check.sh
 
+      # downstream_check emits C and downstream_cc_check compiles C and LLVM
+      # IR, so a RISC-V refusal of something the other backends accept reached
+      # no downstream gate. mere-ruby is built for RV64 and run on memu; it
+      # stopped compiling there on a builtin applied to more arguments than its
+      # arity, and nothing said so for two weeks (v0.1.733). Emission only:
+      # whether a program copes with a target that has no C library is the
+      # downstream's own question. The clone is the one above.
+      - name: downstream_rv (mere-ruby still compiles for RV64)
+        if: ${{ !cancelled() && matrix.group == 'riscv' }}
+        run: |
+          MERE_DOWNSTREAM="$RUNNER_TEMP/downstream" sh scripts/downstream_rv_check.sh --poison
+
       # Same-thread coroutines. A switch carries the four pieces of state that
       # belong to a stack (region, open blocks, try_or, stack bounds); the
       # poison drops each, and the env copy and two checks, from the emitted C

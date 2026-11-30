@@ -1,0 +1,64 @@
+// A builtin applied to a number of arguments other than its own arity: more
+// (its result is a function, called on the spot) or fewer (a closure over the
+// arguments given so far). The language is curried -- `add 3 4` is
+// `(add 3) 4` -- so both are ordinary programs, and every backend has to lower
+// both. RISC-V lowered only the exact arity until v0.1.733 and refused the
+// rest with "has no RISC-V lowering", although the two-argument `map_get` it
+// named was lowered all along.
+//
+// The shape that found it: a module keeps a callback that a later module
+// registers in a Map or a Vec, and calls it as `(map_get hooks 0) ()`.
+
+// More arguments than the builtin takes.
+let hooks = map_new ();
+let _ = map_set hooks 0 (fn (u: unit) -> print_int 7);
+let _ = (if map_has hooks 0 then (map_get hooks 0) () else ());
+
+let fs = vec_new ();
+let _ = vec_push fs (fn (x: int) -> x * 3);
+let _ = print_int ((vec_get fs 0) 5);
+
+// two left over: the result is curried too
+let curried = vec_new ();
+let _ = vec_push curried (fn (x: int) -> fn (y: int) -> x * 10 + y);
+let _ = print_int ((vec_get curried 0) 4 2);
+
+let ov = owned_vec_new ();
+let _ = owned_vec_push ov (fn (x: int) -> x - 1);
+let _ = print_int ((owned_vec_get ov 0) 10);
+
+let pair = (fn (x: int) -> x + 100, fn (x: int) -> x + 200);
+let _ = print_int ((fst pair) 1 + (snd pair) 2);
+
+let _ = print_int (try_or (fn (u: unit) -> fn (x: int) -> x * 2) (fn (x: int) -> 0) 21);
+
+// in tail position
+let call_hook = fn (n: int) -> (vec_get fs 0) n;
+let _ = print_int (call_hook 14);
+
+// through a top-level alias of the builtin
+let lookup_in = map_get;
+let _ = (lookup_in hooks 0) ();
+
+// the pipes build the same application
+let _ = () |> map_get hooks 0;
+let _ = print_int (vec_get fs 0 <| 6);
+
+// Fewer arguments than the builtin takes.
+let lookup = map_get hooks;
+let _ = (lookup 0) ();
+let nums = vec_new ();
+let _ = vec_push nums 40;
+let at = vec_get nums;
+let _ = print_int (at 0 + 2);
+let mask = bit_and 12;
+let _ = print_int (mask 10);
+let is_x = str_eq "x";
+let _ = print_bool (is_x "x" && not (is_x "y"));
+let letter_of = char_at "mere";
+let _ = print (letter_of 0);
+let cmp = str_compare "b";
+let _ = print_int (cmp "a");
+// a partial application handed on as a value
+let _ = vec_iter nums (fn (n: int) -> print_int (mask n));
+print_int (0 |> vec_get nums)

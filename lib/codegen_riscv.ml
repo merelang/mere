@@ -563,6 +563,8 @@ let libm_sigs : (string * string) list =
          itself, each with the C runtime's own contract (file_stat keeps one
          snapshot that file_stat_field reads) *)
       ("getpid", "u>i"); ("access", "si>i"); ("rmdir", "s>i");
+      (* v0.1.733: and the C runtime's monotonic millisecond clock *)
+      ("now_ms", "u>i");
       ("file_stat", "s>i"); ("file_lstat", "s>i"); ("file_stat_field", "i>i");
       (* v0.1.724: and of an open descriptor *)
       ("file_fstat", "i>i");
@@ -4782,11 +4784,42 @@ and compile_app env e =
   (* v0.1.638: a builtin APPLIED that nothing above lowers is refused here, at
      its own call -- not turned into a closure (the value form) whose body
      would refuse it later, after the calls that follow it, naming the wrong
-     one first *)
+     one first.
+
+     v0.1.733: but first, a builtin applied to a number of arguments OTHER than
+     its own. Every arm above matches its builtin's exact arity, so
+     `(map_get hooks 0) ()` (more: the result is a function, called on the
+     spot) and `vec_get v` (fewer: a closure over what was given) both fell
+     through to the refusal below -- which then said the builtin had no
+     lowering, when the two-argument form had one all along. The typer accepts
+     both shapes and C, LLVM and Wasm lower both. They are handled here the way
+     a top-level function's are (v0.1.599): fewer arguments are an eta closure
+     whose body is the saturated call, more are the saturated call with the
+     rest applied to its result. Both re-enter this match with exactly the
+     builtin's arity, so a builtin that really has no lowering is still
+     refused, by name, from inside the saturated form. Being the last arm
+     before the refusal, this changes no program that compiled before. *)
   | Ast.Var f when List.mem_assoc f Typer.initial_env && not (is_top f)
                    && not (Hashtbl.mem libm_bound f) && not (Hashtbl.mem externs f)
                    && not (List.mem f Typer.coro_builtins) ->
-    err head.loc (Printf.sprintf "RV32I: `%s` has no RISC-V lowering yet (host builtin)" f)
+    let rec arrows t = match Ast.walk t with
+      | Ast.TyArrow (_, b) -> 1 + arrows b | _ -> 0 in
+    let n = arrows (List.assoc f Typer.initial_env).Typer.body in
+    let k = List.length args in
+    if n > 0 && k < n then compile_eta env head n args
+    else if n > 0 && k > n then begin
+      let rec ty_after j t = if j = 0 then t else match t with
+        | Some t' -> (match resolve_ty t' with
+            | Ast.TyArrow (_, b) -> ty_after (j - 1) (Some b) | _ -> None)
+        | None -> None in
+      let sat = List.filteri (fun i _ -> i < n) args
+      and extra = List.filteri (fun i _ -> i >= n) args in
+      let sat_e = snd (List.fold_left (fun (i, acc) (a : Ast.expr) ->
+        (i + 1, { e with Ast.node = Ast.App (acc, a); Ast.ty = ty_after (i + 1) head.Ast.ty }))
+        (0, head) sat) in
+      compile_indirect ~tail:tail_here env sat_e extra
+    end else
+      err head.loc (Printf.sprintf "RV32I: `%s` has no RISC-V lowering yet (host builtin)" f)
   | _ -> compile_indirect ~tail:tail_here env head args
 
 (* call a known top-level function (an rv-prelude helper) directly: evaluate
