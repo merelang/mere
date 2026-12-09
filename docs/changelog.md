@@ -4,6 +4,27 @@ Major implementation milestones recorded per-slice (newest first). See `git log`
 
 ---
 
+## v0.1.734 — 2026-12-10
+
+The C coroutine scanner caps pointer-following reads at the end of the native
+allocation containing the pointer. Its former sixteen-word window could read
+an unrelated adjacent allocation and report that allocation's integers as
+conservative roots (mere-ruby's WeakMap retention failures). Interior and tagged
+pointers, explicit graph edges, stack scans and the existing hop budget remain
+supported.
+
+Each region block owns a boundary bitmap with byte summaries, outside its
+scanned payload. Metadata uses less than 1.8% of payload capacity for large
+blocks and is reset on arena reuse, retained on adoption, and resized with
+dedicated buffers. Shared arenas publish boundaries before their used extent.
+Allocation size overflow is rejected before allocating or unlinking a block.
+
+`scripts/allocation_bounds_check.py` checks executable and library runtimes at
+O2 and with ASan/UBSan: adjacent allocations, tagged graph edges, interior
+pointers, alignment, growth, shrinkage, adoption, cache reuse and concurrent
+boundary publication. Restoring the old read window fails the adjacent-value
+witness. The separate span-cache contracts continue to cover span lookups.
+
 ## v0.1.733 — 2026-11-30
 
 The RISC-V backend lowers a builtin applied to a number of arguments other than

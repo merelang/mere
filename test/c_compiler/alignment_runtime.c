@@ -87,6 +87,9 @@ static void* worker(void* arg) {
 }
 
 int main(void) {
+  /* Metadata can fill former padding while leaving sizeof a multiple of 16.
+     Check the declared alignment too, independently of today's field count. */
+  assert(__alignof__(__lang_region_block) >= 16);
   assert(sizeof(__lang_region_block) % 16 == 0);
   blocks();
   growth();
