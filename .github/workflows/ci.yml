@@ -1688,6 +1688,10 @@ jobs:
         if: ${{ !cancelled() && matrix.group == 'coroutines' }}
         run: opam exec -- python3 scripts/coro_span_cache_check.py
 
+      - name: Check native allocation boundaries and pointer graph roots
+        if: ${{ !cancelled() && matrix.group == 'coroutines' }}
+        run: opam exec -- python3 scripts/allocation_bounds_check.py
+
       - name: coro_check (same-thread coroutines, interpreter, C, LLVM and RISC-V)
         if: ${{ !cancelled() && matrix.group == 'coroutines' }}
         run: |
